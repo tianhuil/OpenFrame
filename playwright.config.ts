@@ -78,6 +78,7 @@ const APP_ENV: Record<string, string> = {
   // `UntrustedHost` in production builds unless the host is trusted, which is
   // why .env.docker.example sets the same variable for real deployments.
   AUTH_TRUST_HOST: 'true',
+  E2E_MOCK_OAUTH: 'true',
 
   // Stripe stays ON, with dummy credentials. With the flag off,
   // hasBillingAccess() short-circuits to `true` and

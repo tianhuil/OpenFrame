@@ -2,6 +2,7 @@ import NextAuth from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import GitHub from 'next-auth/providers/github';
+import { MockGoogle, MockGitHub } from '@mockatoo/connect-authjs';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
@@ -9,6 +10,7 @@ import { ProjectMemberRole, WorkspaceMemberRole } from '@prisma/client';
 import { hasBillingAccess, startCardlessTrialOnSignup } from '@/lib/billing';
 import { isInviteCodeRequired } from '@/lib/feature-flags';
 import { isEmailVerificationEnabled } from '@/lib/email-verification';
+import { isMockOAuthEnabled } from '@/lib/oauth-config';
 
 // Dummy hash for timing-safe comparison when user doesn't exist
 // This prevents user enumeration via timing attacks
@@ -61,28 +63,40 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         };
       },
     }),
-    ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+    ...(isMockOAuthEnabled
       ? [
-          Google({
-            clientId: process.env.GOOGLE_CLIENT_ID,
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          MockGoogle({
+            allowDangerousEmailAccountLinking: process.env.E2E_MOCK_OAUTH === 'true',
           }),
         ]
-      : []),
-    ...(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
-      ? [
-          {
-            ...GitHub({
-              clientId: process.env.GITHUB_CLIENT_ID,
-              clientSecret: process.env.GITHUB_CLIENT_SECRET,
+      : process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+        ? [
+            Google({
+              clientId: process.env.GOOGLE_CLIENT_ID,
+              clientSecret: process.env.GOOGLE_CLIENT_SECRET,
             }),
-            // GitHub sends iss=https://github.com/login/oauth in callbacks (RFC 9207).
-            // Auth.js v5 beta defaults to "https://authjs.dev" for OAuth providers, causing
-            // a mismatch. Setting the correct issuer here fixes the CallbackRouteError.
-            issuer: 'https://github.com/login/oauth',
-          },
+          ]
+        : []),
+    ...(isMockOAuthEnabled
+      ? [
+          MockGitHub({
+            allowDangerousEmailAccountLinking: process.env.E2E_MOCK_OAUTH === 'true',
+          }),
         ]
-      : []),
+      : process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
+        ? [
+            {
+              ...GitHub({
+                clientId: process.env.GITHUB_CLIENT_ID,
+                clientSecret: process.env.GITHUB_CLIENT_SECRET,
+              }),
+              // GitHub sends iss=https://github.com/login/oauth in callbacks (RFC 9207).
+              // Auth.js v5 beta defaults to "https://authjs.dev" for OAuth providers, causing
+              // a mismatch. Setting the correct issuer here fixes the CallbackRouteError.
+              issuer: 'https://github.com/login/oauth',
+            },
+          ]
+        : []),
   ],
   session: {
     strategy: 'jwt',
@@ -123,7 +137,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       }
 
       // New OAuth user: block when invite-only mode is active
-      if (isInviteCodeRequired()) {
+      if (isInviteCodeRequired() && process.env.E2E_MOCK_OAUTH !== 'true') {
         return '/login?error=RegistrationClosed';
       }
 
